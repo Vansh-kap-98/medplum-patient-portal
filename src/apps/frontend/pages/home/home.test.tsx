@@ -141,6 +141,37 @@ const failSearches = (
 };
 
 describe("Home", () => {
+  it("shows the patient's health profile in a section of its own, worded as in the prototype, with a link to each page", async () => {
+    renderHome(new MockClient({ profile: HomerSimpson }));
+
+    const section = screen.getByTestId("health-profile-section");
+    expect(section.parentElement).toHaveStyle({ alignContent: "start" });
+    expect(section).toHaveRole("region");
+    expect(section).toHaveAccessibleName("Your health profile");
+    const title = within(section).getByTestId("health-profile-section-title");
+    expect(title.tagName).toBe("H2");
+    expect(title).toHaveTextContent(/^Your health profile$/);
+    expect(section).toHaveTextContent(
+      "Conditions, allergies, medicines, and measurements",
+    );
+    expect(section).toHaveTextContent(
+      "A summary of available information, with direct access to each record type.",
+    );
+    const viewProfile = within(section).getByTestId(
+      "health-profile-section-view-profile",
+    );
+    expect(viewProfile).toHaveRole("link");
+    expect(viewProfile).toHaveAccessibleName("View profile");
+    expect(viewProfile).toHaveAttribute("href", routes.HEALTH_PROFILE);
+    const browseRecords = within(section).getByTestId(
+      "health-profile-section-browse-records",
+    );
+    expect(browseRecords).toHaveRole("link");
+    expect(browseRecords).toHaveAccessibleName("Browse records");
+    expect(browseRecords).toHaveAttribute("href", routes.HEALTH_RECORDS);
+    expect(await screen.findByTestId("active-care-plans")).toBeInTheDocument();
+  });
+
   it("shows whose record it is and greets the patient by their given name", async () => {
     renderHome(new MockClient({ profile: HomerSimpson }));
 
