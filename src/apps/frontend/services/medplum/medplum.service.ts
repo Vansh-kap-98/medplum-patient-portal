@@ -226,7 +226,6 @@ export default class MedplumService {
   >(
     resourceType: SearchedResourceType,
     identifiers: string[],
-    filters: Filter[],
   ): Promise<WithId<ExtractResource<SearchedResourceType>>[]> {
     const batches = await Promise.all(
       MedplumService.splitIntoPages(identifiers).map((pageIdentifiers) =>
@@ -240,7 +239,6 @@ export default class MedplumService {
                 operator: Operator.EQUALS,
                 value: pageIdentifiers.join(SEARCH_VALUE_SEPARATOR),
               },
-              ...filters,
             ],
             count: pageIdentifiers.length,
           }),
