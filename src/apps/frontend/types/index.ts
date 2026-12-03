@@ -15,7 +15,13 @@ import {
   type AsynchronousResult,
   type AsynchronousResultState,
 } from "./asynchronous-operation";
-import type { ListCarePlanPreviewParameters } from "./care-plan";
+import type {
+  CarePlanPage,
+  CarePlanSearch,
+  CarePlanSummary,
+  ListCarePlanPreviewParameters,
+  ListCarePlansParameters,
+} from "./care-plan";
 import type { Nullable } from "./common";
 import type {
   ConditionPage,
@@ -31,6 +37,7 @@ import type {
   ResultsByIdentifier,
 } from "./diagnostic-report";
 import type { Fact } from "./fact";
+import type { HealthRecordNote } from "./health-record-note";
 import type {
   ImmunizationPage,
   ImmunizationSearch,
@@ -93,18 +100,23 @@ export {
   type AppointmentSearch,
   type AsynchronousResult,
   type AsynchronousResultState,
+  type CarePlanPage,
+  type CarePlanSearch,
+  type CarePlanSummary,
   type ConditionPage,
   type ConditionSearch,
   type DiagnosticReportKind,
   type DiagnosticReportPage,
   type DiagnosticReportSearch,
   type Fact,
+  type HealthRecordNote,
   type FindLastReceivedParameters,
   type ImmunizationPage,
   type ImmunizationSearch,
   type ListAllergyIntolerancesParameters,
   type ListAppointmentsParameters,
   type ListCarePlanPreviewParameters,
+  type ListCarePlansParameters,
   type ListConditionsParameters,
   type ListDiagnosticReportsParameters,
   type ListImmunizationsParameters,
