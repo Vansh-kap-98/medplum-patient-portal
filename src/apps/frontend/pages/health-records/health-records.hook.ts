@@ -10,7 +10,10 @@ import { useMedplumProfile } from "@medplum/react-hooks";
 import type { Key } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
-import { HEALTH_RECORDS_TAB } from "../../constants/routes";
+import {
+  ALL_HEALTH_RECORDS_TAB,
+  HEALTH_RECORDS_TAB,
+} from "../../constants/routes";
 import {
   useAllergyIntoleranceContext,
   useConditionContext,
@@ -24,11 +27,18 @@ import {
   useRecordListTab,
   useRecordSourceNames,
 } from "../../hooks";
-import type { RecordListFilter, RecordSourceNames } from "../../types";
+import type {
+  Nullable,
+  RecordListFilter,
+  RecordListTabText,
+  RecordSourceNames,
+} from "../../types";
 import {
   buildHealthRecordsTabSearch,
   readHealthRecordsTabKey,
 } from "../../utilities";
+import buildAllRecordsTab, { type RecordPlace } from "./all-records";
+import useFailedKindKeys from "./failed-kind-keys.hook";
 import {
   summarizeAllergyIntolerance,
   summarizeCondition,
@@ -36,8 +46,14 @@ import {
   summarizeProcedure,
   summarizeVitalSign,
 } from "./health-record-summary";
+import useSearchMemory from "./search-memory.hook";
 
 const HEALTH_RECORD_TAB_TEXT = {
+  ALL_RECORDS: {
+    ...ALL_HEALTH_RECORDS_TAB,
+    emptyDescription: "No health record information has been shared.",
+    emptyTitle: "No records available",
+  },
   CONDITIONS: {
     ...HEALTH_RECORDS_TAB.CONDITIONS,
     emptyDescription: "No condition information has been shared.",
@@ -65,6 +81,11 @@ const HEALTH_RECORD_TAB_TEXT = {
   },
 } as const;
 
+const readKindActiveTabKey = (
+  activeTabKey: Key,
+  { key }: RecordListTabText,
+): Key => (activeTabKey === ALL_HEALTH_RECORDS_TAB.key ? key : activeTabKey);
+
 interface HealthRecordTabSource {
   activeTabKey: Key;
   patientReference: string | undefined;
@@ -81,7 +102,10 @@ const useConditionTab = ({
   useRecordListTab({
     ...useConditionContext().conditions,
     ...recordListFilter,
-    activeTabKey,
+    activeTabKey: readKindActiveTabKey(
+      activeTabKey,
+      HEALTH_RECORD_TAB_TEXT.CONDITIONS,
+    ),
     patientReference,
     summarize: (condition: WithId<Condition>) =>
       summarizeCondition(condition, recordSourceNames),
@@ -97,7 +121,10 @@ const useAllergyIntoleranceTab = ({
   useRecordListTab({
     ...useAllergyIntoleranceContext().allergyIntolerances,
     ...recordListFilter,
-    activeTabKey,
+    activeTabKey: readKindActiveTabKey(
+      activeTabKey,
+      HEALTH_RECORD_TAB_TEXT.ALLERGIES,
+    ),
     patientReference,
     summarize: (allergyIntolerance: WithId<AllergyIntolerance>) =>
       summarizeAllergyIntolerance(allergyIntolerance, recordSourceNames),
@@ -113,7 +140,10 @@ const useProcedureTab = ({
   useRecordListTab({
     ...useProcedureContext().procedures,
     ...recordListFilter,
-    activeTabKey,
+    activeTabKey: readKindActiveTabKey(
+      activeTabKey,
+      HEALTH_RECORD_TAB_TEXT.PROCEDURES,
+    ),
     patientReference,
     summarize: (procedure: WithId<Procedure>) =>
       summarizeProcedure(procedure, recordSourceNames),
@@ -129,7 +159,10 @@ const useImmunizationTab = ({
   useRecordListTab({
     ...useImmunizationContext().immunizations,
     ...recordListFilter,
-    activeTabKey,
+    activeTabKey: readKindActiveTabKey(
+      activeTabKey,
+      HEALTH_RECORD_TAB_TEXT.IMMUNIZATIONS,
+    ),
     patientReference,
     summarize: (immunization: WithId<Immunization>) =>
       summarizeImmunization(immunization, recordSourceNames),
@@ -145,12 +178,49 @@ const useVitalSignTab = ({
   useRecordListTab({
     ...useObservationContext().vitalSigns,
     ...recordListFilter,
-    activeTabKey,
+    activeTabKey: readKindActiveTabKey(
+      activeTabKey,
+      HEALTH_RECORD_TAB_TEXT.MEASUREMENTS,
+    ),
     patientReference,
     summarize: (vitalSign: WithId<Observation>) =>
       summarizeVitalSign(vitalSign, recordSourceNames),
     text: HEALTH_RECORD_TAB_TEXT.MEASUREMENTS,
   });
+
+const useHealthRecordKindTabs = (tabSource: HealthRecordTabSource) => [
+  useConditionTab(tabSource),
+  useAllergyIntoleranceTab(tabSource),
+  useProcedureTab(tabSource),
+  useImmunizationTab(tabSource),
+  useVitalSignTab(tabSource),
+];
+
+const useHealthRecordTabs = (tabSource: HealthRecordTabSource) => {
+  const { activeTabKey, recordListFilter } = tabSource;
+  const kindTabs = useHealthRecordKindTabs(tabSource);
+  const failedKindKeys = useFailedKindKeys(
+    kindTabs,
+    recordListFilter.recordFilter,
+  );
+  const [rememberedPlace, rememberPlace] = useSearchMemory<
+    Nullable<RecordPlace>
+  >(recordListFilter.recordFilter, null);
+  const { oldestListedPlace, tab, unreadKindTitles } = buildAllRecordsTab({
+    failedKindKeys,
+    kindTabs,
+    oldestListedPlace: rememberedPlace,
+    recordListFilter,
+    text: HEALTH_RECORD_TAB_TEXT.ALL_RECORDS,
+  });
+  if (
+    activeTabKey === ALL_HEALTH_RECORDS_TAB.key &&
+    oldestListedPlace !== rememberedPlace
+  ) {
+    rememberPlace(oldestListedPlace);
+  }
+  return { tabs: [tab, ...kindTabs], unreadKindTitles };
+};
 
 const useHealthRecords = () => {
   const profile = useMedplumProfile();
@@ -169,19 +239,12 @@ const useHealthRecords = () => {
     isSearchable: true,
     recordSources,
   });
-  const tabSource = {
+  const { tabs, unreadKindTitles } = useHealthRecordTabs({
     activeTabKey,
     patientReference,
     recordListFilter,
     recordSourceNames,
-  };
-  const tabs = [
-    useConditionTab(tabSource),
-    useAllergyIntoleranceTab(tabSource),
-    useProcedureTab(tabSource),
-    useImmunizationTab(tabSource),
-    useVitalSignTab(tabSource),
-  ];
+  });
 
   const openTab = (tabKey: Key) =>
     navigate(
@@ -201,6 +264,7 @@ const useHealthRecords = () => {
     recordFilterChoices,
     recordSourceRequest,
     tabs,
+    unreadKindTitles,
   };
 };
 

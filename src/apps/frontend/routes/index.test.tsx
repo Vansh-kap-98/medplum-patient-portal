@@ -15,7 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ApplicationErrorBoundary } from "../components";
 import constant from "../constants";
-import routes from "../constants/routes";
+import routes, { ALL_HEALTH_RECORDS_TAB } from "../constants/routes";
 import {
   APPOINTMENT_STATUS,
   CARE_PLAN_STATUS,
@@ -847,7 +847,7 @@ describe("ApplicationRoutes", () => {
     expect(await screen.findByTestId("home")).toBeInTheDocument();
   });
 
-  it("opens Conditions from the sidebar's Health records link, and Back returns to the tab the patient was on", async () => {
+  it("opens All records from the sidebar's Health records link, and Back returns to the tab the patient was on", async () => {
     const user = userEvent.setup();
     const router = renderRoutes(
       new MockClient({ profile: HomerSimpson }),
@@ -861,10 +861,9 @@ describe("ApplicationRoutes", () => {
 
     expect(router.state.historyAction).toBe("PUSH");
     expect(router.state.location.search).toBe("");
-    expect(screen.getByTestId("conditions-tab")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.getByTestId(`${ALL_HEALTH_RECORDS_TAB.key}-tab`),
+    ).toHaveAttribute("aria-selected", "true");
     await act(() => router.navigate(-1));
     expect(router.state.location.search).toBe("?tab=allergies");
     expect(screen.getByTestId("allergies-tab")).toHaveAttribute(
