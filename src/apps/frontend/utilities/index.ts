@@ -1,3 +1,4 @@
+import { nameAccountOwner } from "./account-owner";
 import { describeActiveCarePlans, summarizeCarePlan } from "./care-plan-text";
 import { findContainedResource } from "./contained-resource";
 import { describeCount } from "./count-text";
@@ -16,7 +17,7 @@ import {
   buildHealthRecordsTabSearch,
   readHealthRecordsTabKey,
 } from "./health-records-address";
-import { chooseNameInUse, isFormerName } from "./human-name";
+import { chooseNameInUse, formatNameInUse, isFormerName } from "./human-name";
 import { formatMeasurementValue } from "./measurement-text";
 import { summarizeNote } from "./note-text";
 import {
@@ -38,6 +39,7 @@ export {
   fillUnitFromCode,
   findContainedResource,
   formatMeasurementValue,
+  formatNameInUse,
   formatPeriodOnPatientCalendar,
   formatQuantityWithUnit,
   formatRecordDate,
@@ -47,6 +49,7 @@ export {
   isSameRecordFilter,
   isTimeUnit,
   joinDetails,
+  nameAccountOwner,
   nameAllergyIntolerance,
   nameCodeableConcept,
   nameRecordReference,

@@ -1,5 +1,3 @@
-import { Outlet } from "react-router";
-
 import { configuration } from "../configuration";
 import routes from "../constants/routes";
 import {
@@ -13,6 +11,7 @@ import {
   Medications,
   NotFound,
   PageError,
+  RecordChoiceOutlet,
   SignIn,
   SignUp,
   TestResults,
@@ -30,6 +29,7 @@ import {
   ImmunizationProvider,
   MedicationRequestProvider,
   ObservationProvider,
+  PatientProvider,
   ProcedureProvider,
   RecordSourceProvider,
   ServiceRequestProvider,
@@ -55,15 +55,17 @@ export const routeObjects = [
         children: [
           {
             element: (
-              <CarePlanProvider>
-                <AppointmentProvider>
-                  <RecordSourceProvider>
-                    <ApplicationLayout>
-                      <Outlet />
-                    </ApplicationLayout>
-                  </RecordSourceProvider>
-                </AppointmentProvider>
-              </CarePlanProvider>
+              <PatientProvider>
+                <ApplicationLayout>
+                  <CarePlanProvider>
+                    <AppointmentProvider>
+                      <RecordSourceProvider>
+                        <RecordChoiceOutlet />
+                      </RecordSourceProvider>
+                    </AppointmentProvider>
+                  </CarePlanProvider>
+                </ApplicationLayout>
+              </PatientProvider>
             ),
             children: [
               {

@@ -27,7 +27,7 @@ The [design prototype](https://patientportal.jjalan.chatgpt.site/) shows the int
 - A patient has an email address.
 - Hospitals on certified electronic health record systems offer a patient-facing FHIR API, which an app the patient chooses may use at no charge to the app ([ONC (g)(10)](https://www.healthit.gov/test-method/standardized-api-patient-and-population-services), [45 CFR 170.404](https://www.law.cornell.edu/cfr/text/45/170.404)). These APIs let the patient read records. Booking and messages are available only where a clinic's own system allows them.
 - Records arrive as FHIR R4. The portal shows what each source recorded. It does not merge records from different sources or change what a source recorded.
-- One Medplum project holds every patient's account and records. Medplum's access policies keep each patient to their own records. Work that runs on a server, such as fetching records from a hospital, runs as [Medplum Bots](https://www.medplum.com/docs/bots).
+- One Medplum project holds every patient's account and records. Medplum's access policies keep each account to its own records and the records shared with it, such as a child's. Work that runs on a server, such as fetching records from a hospital, runs as [Medplum Bots](https://www.medplum.com/docs/bots).
 - Demos, tests and screenshots use synthetic data only.
 
 ## 4. Personas
@@ -183,7 +183,7 @@ These apply to every requirement below.
 
 - **Description:** A summary of the patient's health, with a way into each kind of record.
 - **User flow:**
-  - "About you": the patient, whose record this is, the number of sources, and when records were last received, with any other names the record lists for the patient behind a section they choose to open.
+  - "About you": the patient, whose record this is, the number of sources, and when records were last received, with any other names the record lists for the patient behind a section they choose to open. On the record of a dependent the account manages, the section reads "About the patient".
   - "At a glance": current treatment, medicines whose current use needs confirmation, and allergies with whether each is confirmed.
   - "Health history": links to conditions, allergies, procedures, immunizations, measurements, family history and devices.
   - "What this summary means": a short explanation that a recorded status, a change the patient reported, and missing information are different things.

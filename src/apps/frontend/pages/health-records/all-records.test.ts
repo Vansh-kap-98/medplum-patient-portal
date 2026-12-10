@@ -63,6 +63,7 @@ const createKindTab = (
   isRequesting: false,
   key: resourceType,
   listMoreRecords: vi.fn(),
+  recordOwnerSubjectPronoun: "you",
   records: datedTitles.map((datedTitle) =>
     summarizeTitle(resourceType, datedTitle),
   ),
@@ -87,6 +88,7 @@ const buildAllRecords = (
     kindTabs,
     oldestListedPlace,
     recordListFilter,
+    recordOwnerSubjectPronoun: "you",
     text: allRecordsText,
   });
 

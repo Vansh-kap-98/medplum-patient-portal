@@ -1,5 +1,3 @@
-import { getReferenceString } from "@medplum/core";
-import { useMedplumProfile } from "@medplum/react-hooks";
 import { useCallback, useEffect } from "react";
 
 import {
@@ -7,6 +5,7 @@ import {
   useCarePlanContext,
   useMedicationRequestContext,
 } from "../../contexts";
+import { useRecordOwner } from "../../hooks";
 import type { AsynchronousOperationError, Fact, Nullable } from "../../types";
 import { describeActiveCarePlans } from "../../utilities";
 import {
@@ -77,17 +76,13 @@ const useActiveAllergyRow = (): HealthProfileRow => {
 };
 
 const useHealthProfile = () => {
-  const profile = useMedplumProfile();
-  const patientReference = profile && getReferenceString(profile);
+  const { patientReference } = useRecordOwner();
   const activeCarePlans = useActiveCarePlanRow();
   const activePrescriptions = useActivePrescriptionRow();
   const activeAllergies = useActiveAllergyRow();
 
   const loadRows = useCallback(
     async (loads: RowLoad[]) => {
-      if (!patientReference) {
-        return;
-      }
       await Promise.allSettled(loads.map((load) => load(patientReference)));
     },
     [patientReference],

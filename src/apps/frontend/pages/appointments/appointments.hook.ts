@@ -1,6 +1,5 @@
-import { getReferenceString, type WithId } from "@medplum/core";
+import type { WithId } from "@medplum/core";
 import type { Appointment } from "@medplum/fhirtypes";
-import { useMedplumProfile } from "@medplum/react-hooks";
 import type { Key } from "react";
 
 import {
@@ -15,6 +14,7 @@ import {
   useRecordFilter,
   useRecordListAddress,
   useRecordListTab,
+  useRecordOwner,
   useRecordSourceNames,
 } from "../../hooks";
 import type {
@@ -47,7 +47,7 @@ const APPOINTMENT_TAB_TEXT = {
 
 interface AppointmentTabsSource {
   activeTabKey: Key;
-  patientReference: string | undefined;
+  patientReference: string;
   recordListFilter: RecordListFilter;
   recordSourceNames: RecordSourceNames;
 }
@@ -83,8 +83,7 @@ const useAppointmentTabs = ({
 };
 
 const useAppointments = () => {
-  const profile = useMedplumProfile();
-  const patientReference = profile && getReferenceString(profile);
+  const { patientReference } = useRecordOwner();
   const { activeTabKey, closeRecord, findOpenedRecord, openRecord, openTab } =
     useRecordListAddress({
       defaultTabKey: APPOINTMENTS_TAB.UPCOMING.key,

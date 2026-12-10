@@ -40,5 +40,6 @@ export interface RecordListTab<Summary extends RecordSummary>
   isLoading: boolean;
   isRequesting: boolean;
   listMoreRecords: () => void;
+  recordOwnerSubjectPronoun: string;
   records: Summary[];
 }
