@@ -8,10 +8,12 @@ import {
   OperationOutcomeError,
   Operator,
   type SearchRequest,
+  validateResource,
   type WithId,
 } from "@medplum/core";
 import type {
   AccessPolicy,
+  Consent,
   Patient,
   Project,
   ProjectMembership,
@@ -35,7 +37,11 @@ import {
 import {
   ACCESS_POLICY_PARAMETER,
   BUNDLE_TYPE,
+  CONSENT_CODING,
+  CONSENT_STATUS,
   CONTACT_POINT_SYSTEM,
+  FAMILY_ACCESS_POLICY,
+  FAMILY_ROLE,
   RESOURCE_TYPE,
   SEARCH_PARAMETER,
   USER_MULTI_FACTOR_AUTHENTICATION_METHOD,
@@ -63,12 +69,19 @@ interface PostFailure {
 
 const DEMO_MODE = "demo";
 const LOAD_DAY = Temporal.PlainDate.from("2026-11-17");
-const PORTAL_ACCESS_POLICY = JSON.parse(
-  await readFile(
-    join(import.meta.dirname, "../data/core/patient-access-policy.json"),
-    "utf8",
-  ),
-) as AccessPolicy;
+const readAccessPolicyFile = async (fileName: string): Promise<AccessPolicy> =>
+  JSON.parse(
+    await readFile(join(import.meta.dirname, "../data/core", fileName), "utf8"),
+  ) as AccessPolicy;
+const PORTAL_ACCESS_POLICY = await readAccessPolicyFile(
+  "patient-access-policy.json",
+);
+const FAMILY_ACCESS_POLICY_FILE = await readAccessPolicyFile(
+  "family-access-policy.json",
+);
+const LIMITED_FAMILY_ACCESS_POLICY_FILE = await readAccessPolicyFile(
+  "limited-family-access-policy.json",
+);
 const OTHER_POLICY: Reference<AccessPolicy> = {
   reference: `${RESOURCE_TYPE.ACCESS_POLICY}/other-policy`,
 };
@@ -118,9 +131,11 @@ const findExampleBundle = (firstName: string): ExampleBundle => {
 const [dependentBundle] = await readDependentBundles();
 const DEPENDENT_LOADED_MESSAGE = `Loaded ${dependentBundle.bundle.entry?.length} example resources for Theo Walsh, a dependent of Eleanor Walsh.`;
 const DEPENDENT_GRANTED_MESSAGE =
-  "Gave Eleanor Walsh's account access to Theo Walsh's record.";
+  "Gave Eleanor Walsh's account family access to Theo Walsh's record.";
 const DEPENDENT_FOUND_MESSAGE =
-  "Eleanor Walsh's account already has access to Theo Walsh's record.";
+  "Eleanor Walsh's account already has family access to Theo Walsh's record.";
+const DEPENDENT_APPROVAL_MESSAGE =
+  "Recorded the clinic's approval of Eleanor Walsh's access to Theo Walsh's record, as a parent of a minor.";
 
 const exampleBundle = findExampleBundle("Eleanor");
 const secondBundle = findExampleBundle("Maya");
@@ -129,6 +144,8 @@ const thirdBundle = findExampleBundle("Liam");
 let medplumClient: MockClient;
 let project: WithId<Project>;
 let portalAccessPolicy: WithId<AccessPolicy>;
+let familyAccessPolicy: WithId<AccessPolicy>;
+let limitedFamilyAccessPolicy: WithId<AccessPolicy>;
 let settings: ExampleSettings;
 let messages: string[];
 
@@ -314,6 +331,12 @@ beforeEach(async () => {
   });
   messages = [];
   portalAccessPolicy = await createPortalAccessPolicy();
+  familyAccessPolicy = await medplumClient.createResource<AccessPolicy>(
+    FAMILY_ACCESS_POLICY_FILE,
+  );
+  limitedFamilyAccessPolicy = await medplumClient.createResource<AccessPolicy>(
+    LIMITED_FAMILY_ACCESS_POLICY_FILE,
+  );
   await updateProject({
     defaultAccessPolicies: [
       {
@@ -572,6 +595,33 @@ describe("loadExampleData", () => {
     expect(executeBatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "family",
+      () => familyAccessPolicy,
+      `no access policy named "Patient Portal Family Access Policy", the name in data/core/family-access-policy.json, so the example patients were not loaded: an account opens a dependent's record through the family policy`,
+    ],
+    [
+      "limited family",
+      () => limitedFamilyAccessPolicy,
+      `no access policy named "Patient Portal Limited Family Access Policy", the name in data/core/limited-family-access-policy.json, so the example patients were not loaded: an account the clinic gave limited access to a family member's record holds the limited policy`,
+    ],
+  ])(
+    "should refuse a project with no %s access policy, before loading anything",
+    async (_policyKind, readAccessPolicy, message) => {
+      const executeBatch = vi.spyOn(medplumClient, "executeBatch");
+      await medplumClient.deleteResource(
+        RESOURCE_TYPE.ACCESS_POLICY,
+        readAccessPolicy().id,
+      );
+
+      await expect(load()).rejects.toThrow(
+        `Project ${project.name} has ${message}`,
+      );
+      expect(executeBatch).not.toHaveBeenCalled();
+    },
+  );
+
   it("should refuse a project with two access policies of the portal's name, since it cannot tell which is the portal's, before loading anything", async () => {
     const executeBatch = vi.spyOn(medplumClient, "executeBatch");
     await createPortalAccessPolicy();
@@ -686,7 +736,7 @@ describe("loadExampleData", () => {
       const post = vi.spyOn(medplumClient, "post");
 
       await expect(load()).rejects.toThrow(
-        `Eleanor Walsh's records loaded, but their account has an access policy other than the portal's "Patient Portal Access Policy"`,
+        `Eleanor Walsh's records loaded, but their account has an access policy other than the portal's "Patient Portal Access Policy", "Patient Portal Family Access Policy" and "Patient Portal Limited Family Access Policy"`,
       );
       expect(listAdministrationRequests(post)).toEqual([]);
     },
@@ -702,12 +752,13 @@ describe("loadExampleData", () => {
     expect(listAdministrationRequests(post)).toEqual([]);
   });
 
-  it("should keep an account whose access comes from Access entries with the portal's policy, as one opening a family member's record does", async () => {
+  it("should keep an account whose access comes from Access entries with the portal's policies, as one opening family members' records with full and limited access does", async () => {
     const invite = await loadAndChangeAccount({
       accessPolicy: undefined,
       access: [
         { policy: createReference(portalAccessPolicy) },
-        { policy: createReference(portalAccessPolicy) },
+        { policy: createReference(familyAccessPolicy) },
+        { policy: createReference(limitedFamilyAccessPolicy) },
       ],
     });
 
@@ -964,13 +1015,14 @@ describe("loadExampleData with a dependent", () => {
       INVITED_MESSAGE,
       DEPENDENT_LOADED_MESSAGE,
       DEPENDENT_GRANTED_MESSAGE,
+      DEPENDENT_APPROVAL_MESSAGE,
       `Loaded ${secondBundle.bundle.entry?.length} example resources for Maya Thompson into project ${project.name}.`,
       `Invited Maya Thompson, maya.thompson@example.com. ${PASSWORD_SET_MESSAGE}`,
       SIGN_IN_INSTRUCTION,
     ]);
   });
 
-  it("should give that account the portal's access policy once more, with the dependent as its patient, and give no other account the dependent", async () => {
+  it("should give that account the family access policy, with the dependent as its patient, and give no other account the dependent", async () => {
     const executeBatch = vi.spyOn(medplumClient, "executeBatch");
     const invite = fakeInvite();
 
@@ -986,7 +1038,7 @@ describe("loadExampleData with a dependent", () => {
     );
     expect(grantedMembership.access).toEqual([
       {
-        policy: createReference(portalAccessPolicy),
+        policy: createReference(familyAccessPolicy),
         parameter: [
           {
             name: ACCESS_POLICY_PARAMETER.PATIENT,
@@ -998,6 +1050,91 @@ describe("loadExampleData with a dependent", () => {
     expect((await readMembership(mayaMembership)).access).toBeUndefined();
   });
 
+  it("should record the clinic's approval of that account's access to the dependent, as their parent, as a parent of a minor until they turn eighteen", async () => {
+    const executeBatch = vi.spyOn(medplumClient, "executeBatch");
+    fakeInvite();
+
+    await loadWithDependent();
+
+    const accountPatient = findPatient(
+      await executeBatch.mock.results[0].value,
+    );
+    const dependent = findPatient(await executeBatch.mock.results[1].value);
+    const approvals = await medplumClient.searchResources(
+      RESOURCE_TYPE.CONSENT,
+      { [SEARCH_PARAMETER.PATIENT]: getReferenceString(dependent) },
+    );
+    expect(approvals).toHaveLength(1);
+    expect(() => validateResource(approvals[0])).not.toThrow();
+    expect(approvals[0]).toMatchObject({
+      status: CONSENT_STATUS.ACTIVE,
+      scope: { coding: [CONSENT_CODING.PRIVACY_CONSENT] },
+      category: [{ coding: [CONSENT_CODING.PATIENT_CONSENT] }],
+      policyRule: { coding: [CONSENT_CODING.OPT_IN] },
+      policy: [{ uri: FAMILY_ACCESS_POLICY.FULL }],
+      patient: { reference: getReferenceString(dependent) },
+      dateTime: "2026-11-17",
+      sourceAttachment: { title: "Parent of a minor" },
+      provision: {
+        period: {
+          start: "2026-11-17",
+          end: Temporal.PlainDate.from(dependent.birthDate ?? "")
+            .add({ years: 18 })
+            .toString(),
+        },
+        actor: [
+          {
+            role: { coding: [FAMILY_ROLE.PARENT] },
+            reference: { reference: getReferenceString(accountPatient) },
+          },
+        ],
+      },
+    });
+  });
+
+  it("should record the clinic's approval once, however often it loads", async () => {
+    await loadAccountWithDependent();
+
+    await loadWithDependent();
+
+    expect(
+      await medplumClient.searchResources(RESOURCE_TYPE.CONSENT, {}),
+    ).toHaveLength(1);
+    expect(messages).toContain(DEPENDENT_APPROVAL_MESSAGE);
+  });
+
+  it("should update only its own approval when another consent about the dependent names the account, such as a request the clinic approved", async () => {
+    const executeBatch = vi.spyOn(medplumClient, "executeBatch");
+    await loadAccountWithDependent();
+    const accountPatient = findPatient(
+      await executeBatch.mock.results[0].value,
+    );
+    const dependent = findPatient(await executeBatch.mock.results[1].value);
+    await medplumClient.createResource<Consent>({
+      resourceType: RESOURCE_TYPE.CONSENT,
+      status: CONSENT_STATUS.ACTIVE,
+      scope: { coding: [CONSENT_CODING.PRIVACY_CONSENT] },
+      category: [{ coding: [CONSENT_CODING.PATIENT_CONSENT] }],
+      policyRule: { coding: [CONSENT_CODING.OPT_IN] },
+      patient: createReference(dependent),
+      provision: {
+        actor: [
+          {
+            role: { coding: [FAMILY_ROLE.PARENT] },
+            reference: createReference(accountPatient),
+          },
+        ],
+      },
+    });
+
+    await loadWithDependent();
+
+    expect(
+      await medplumClient.searchResources(RESOURCE_TYPE.CONSENT, {}),
+    ).toHaveLength(2);
+    expect(messages).toContain(DEPENDENT_APPROVAL_MESSAGE);
+  });
+
   it("should give the account the dependent once, however often it loads, and keep restoring its sign-in", async () => {
     const membership = await loadAccountWithDependent();
 
@@ -1006,6 +1143,20 @@ describe("loadExampleData with a dependent", () => {
     expect((await readMembership(membership)).access).toHaveLength(1);
     expect(messages).toContain(RESTORED_MESSAGE);
     expect(messages).toContain(DEPENDENT_FOUND_MESSAGE);
+  });
+
+  it("should move a dependent the account opened through the portal's own policy to the family policy, which leaves out restricted records", async () => {
+    const membership = await loadAccountWithDependent();
+    const [familyEntry] = (await readMembership(membership)).access ?? [];
+    await medplumClient.updateResource({
+      ...(await readMembership(membership)),
+      access: [{ ...familyEntry, policy: createReference(portalAccessPolicy) }],
+    });
+
+    await loadWithDependent();
+
+    expect((await readMembership(membership)).access).toEqual([familyEntry]);
+    expect(messages).toContain(DEPENDENT_GRANTED_MESSAGE);
   });
 
   it("should give the dependent only if the account is still the version it read, so a change made meanwhile is not overwritten", async () => {
@@ -1073,7 +1224,7 @@ describe("loadExampleData with a dependent", () => {
     expect(messages).toContain(DEPENDENT_GRANTED_MESSAGE);
   });
 
-  it("should give no access to the dependent, and load no later patient, when Medplum refuses one of the dependent's records", async () => {
+  it("should give no access to the dependent, record no approval and load no later patient, when Medplum refuses one of the dependent's records", async () => {
     const executeBatch = medplumClient.executeBatch.bind(medplumClient);
     const failingBatch = vi
       .spyOn(medplumClient, "executeBatch")
@@ -1098,6 +1249,9 @@ describe("loadExampleData with a dependent", () => {
     const membership = (await invite.mock.results[0]
       .value) as WithId<ProjectMembership>;
     expect((await readMembership(membership)).access).toBeUndefined();
+    expect(
+      await medplumClient.searchResources(RESOURCE_TYPE.CONSENT, {}),
+    ).toHaveLength(0);
     expect(failingBatch).toHaveBeenCalledTimes(2);
   });
 

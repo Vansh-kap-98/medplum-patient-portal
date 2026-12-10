@@ -13,6 +13,7 @@ import {
 import type {
   AccessPolicy,
   Bundle,
+  Consent,
   Patient,
   Project,
   ProjectMembership,
@@ -24,6 +25,11 @@ import { join } from "node:path";
 
 import {
   ACCESS_POLICY_PARAMETER,
+  CONSENT_CODING,
+  CONSENT_STATUS,
+  FAMILY_ACCESS_POLICY,
+  FAMILY_ROLE,
+  formatSearchToken,
   RESOURCE_TYPE,
   SEARCH_PARAMETER,
   USER_MULTI_FACTOR_AUTHENTICATION_METHOD,
@@ -75,9 +81,19 @@ interface ExampleDependent {
   name: PatientName;
 }
 
-interface PortalProject {
+interface PortalAccessPolicies {
   accessPolicy: WithId<AccessPolicy>;
+  familyAccessPolicy: WithId<AccessPolicy>;
+  limitedFamilyAccessPolicy: WithId<AccessPolicy>;
+}
+
+interface PortalProject extends PortalAccessPolicies {
   project: WithId<Project>;
+}
+
+interface AccessPolicyFile {
+  path: string;
+  purpose: string;
 }
 
 interface Account {
@@ -85,10 +101,21 @@ interface Account {
   message: string;
 }
 
-interface DependentAccount {
-  accessPolicy: WithId<AccessPolicy>;
+interface PatientAccount {
   membership: WithId<ProjectMembership>;
+  patient: WithId<Patient>;
+}
+
+interface DependentAccount extends PatientAccount {
+  familyAccessPolicy: WithId<AccessPolicy>;
   name: PatientName;
+}
+
+interface DependentApprovalParameters {
+  accountPatient: WithId<Patient>;
+  day: Temporal.PlainDate;
+  dependent: WithId<Patient>;
+  medplumClient: MedplumClient;
 }
 
 interface DependentGrantParameters extends DependentAccount {
@@ -119,7 +146,21 @@ export const DEVELOPMENT_MODE = "development";
 
 const DEVELOPMENT_SETTINGS_FILE = ".env.local";
 
-const PORTAL_ACCESS_POLICY_FILE = "data/core/patient-access-policy.json";
+const PORTAL_ACCESS_POLICY_FILE: AccessPolicyFile = {
+  path: "data/core/patient-access-policy.json",
+  purpose: "each one's account needs the portal's policy",
+};
+
+const FAMILY_ACCESS_POLICY_FILE: AccessPolicyFile = {
+  path: "data/core/family-access-policy.json",
+  purpose: "an account opens a dependent's record through the family policy",
+};
+
+const LIMITED_FAMILY_ACCESS_POLICY_FILE: AccessPolicyFile = {
+  path: "data/core/limited-family-access-policy.json",
+  purpose:
+    "an account the clinic gave limited access to a family member's record holds the limited policy, and the loader must tell it from any other",
+};
 
 const SET_PASSWORD_PATH = "admin/projects/setpassword";
 
@@ -137,6 +178,11 @@ const MULTI_FACTOR_AUTHENTICATION_RESET_MESSAGE =
   "Turned off the multi-factor authentication on their account.";
 const PASSWORD_SET_MESSAGE = `Set their password to ${VARIABLE_NAME.PATIENT_PASSWORD}.`;
 const SIGN_IN_INSTRUCTION = `Sign in to the portal with any of these emails and ${VARIABLE_NAME.PATIENT_PASSWORD}.`;
+
+const DEPENDENT_APPROVAL_BASIS = "Parent of a minor";
+const DEPENDENT_APPROVAL_IDENTIFIER_SYSTEM =
+  "https://github.com/jalantechnologies/medplum-patient-portal/blob/main/data/example/dependents";
+const AGE_OF_MAJORITY_IN_YEARS = 18;
 
 const nameSettingsFile = (mode: string): string =>
   mode === DEVELOPMENT_MODE ? DEVELOPMENT_SETTINGS_FILE : `.env.${mode}.local`;
@@ -271,16 +317,15 @@ const readPortalProject = async (
   return medplumClient.readResource(RESOURCE_TYPE.PROJECT, projectIdentifier);
 };
 
-const readPortalAccessPolicyName = async (): Promise<string> => {
+const readAccessPolicyName = async ({
+  path,
+}: AccessPolicyFile): Promise<string> => {
   const { name } = JSON.parse(
-    await readFile(
-      join(import.meta.dirname, "..", PORTAL_ACCESS_POLICY_FILE),
-      "utf8",
-    ),
+    await readFile(join(import.meta.dirname, "..", path), "utf8"),
   ) as AccessPolicy;
   if (!name) {
     throw new Error(
-      `${PORTAL_ACCESS_POLICY_FILE} needs a name: the loader finds the portal's policy in the project by it.`,
+      `${path} needs a name: the loader finds the policy in the project by it.`,
     );
   }
   return name;
@@ -289,11 +334,12 @@ const readPortalAccessPolicyName = async (): Promise<string> => {
 const describeAccessPolicyCount = (count: number): string =>
   count === 0 ? "no access policy" : `${count} access policies`;
 
-const findPortalAccessPolicy = async (
+const findAccessPolicy = async (
   medplumClient: MedplumClient,
   project: WithId<Project>,
+  accessPolicyFile: AccessPolicyFile,
 ): Promise<WithId<AccessPolicy>> => {
-  const name = await readPortalAccessPolicyName();
+  const name = await readAccessPolicyName(accessPolicyFile);
   const searchRequest: SearchRequest<AccessPolicy> = {
     resourceType: RESOURCE_TYPE.ACCESS_POLICY,
     filters: [
@@ -310,11 +356,32 @@ const findPortalAccessPolicy = async (
   );
   if (accessPolicies.length !== 1) {
     throw new Error(
-      `Project ${project.name} has ${describeAccessPolicyCount(accessPolicies.length)} named "${name}", the name in ${PORTAL_ACCESS_POLICY_FILE}, so the example patients were not loaded: each one's account needs the portal's policy. Keep exactly one, set up as the README's "Patient access" section describes, then load again.`,
+      `Project ${project.name} has ${describeAccessPolicyCount(accessPolicies.length)} named "${name}", the name in ${accessPolicyFile.path}, so the example patients were not loaded: ${accessPolicyFile.purpose}. Keep exactly one, set up as the README's "Patient access" section describes, then load again.`,
     );
   }
   return accessPolicies[0];
 };
+
+const findPortalAccessPolicies = async (
+  medplumClient: MedplumClient,
+  project: WithId<Project>,
+): Promise<PortalAccessPolicies> => ({
+  accessPolicy: await findAccessPolicy(
+    medplumClient,
+    project,
+    PORTAL_ACCESS_POLICY_FILE,
+  ),
+  familyAccessPolicy: await findAccessPolicy(
+    medplumClient,
+    project,
+    FAMILY_ACCESS_POLICY_FILE,
+  ),
+  limitedFamilyAccessPolicy: await findAccessPolicy(
+    medplumClient,
+    project,
+    LIMITED_FAMILY_ACCESS_POLICY_FILE,
+  ),
+});
 
 const listMembershipAccessPolicies = ({
   accessPolicy,
@@ -324,9 +391,14 @@ const listMembershipAccessPolicies = ({
   ...access.map(({ policy }) => policy.reference),
 ];
 
-const assertMembershipHasOnlyPortalAccessPolicy = (
+const assertMembershipHasOnlyPortalAccessPolicies = (
   membership: ProjectMembership,
-  { accessPolicy, examplePatient }: AccountParameters,
+  {
+    accessPolicy,
+    examplePatient,
+    familyAccessPolicy,
+    limitedFamilyAccessPolicy,
+  }: AccountParameters,
 ): void => {
   const membershipAccessPolicies = listMembershipAccessPolicies(membership);
   const patientName = formatPatientName(examplePatient.name);
@@ -340,14 +412,20 @@ const assertMembershipHasOnlyPortalAccessPolicy = (
       `${patientName}'s records loaded, but their account is a project admin, which lets them change the portal's access policy and every membership in the project, so their sign-in was left as it is. Uncheck "Admin" on their project membership, then load again.`,
     );
   }
-  const portalAccessPolicy = getReferenceString(accessPolicy);
+  const portalAccessPolicies = [
+    accessPolicy,
+    familyAccessPolicy,
+    limitedFamilyAccessPolicy,
+  ].map((portalAccessPolicy) => getReferenceString(portalAccessPolicy));
   if (
     membershipAccessPolicies.some(
-      (membershipAccessPolicy) => membershipAccessPolicy !== portalAccessPolicy,
+      (membershipAccessPolicy) =>
+        !membershipAccessPolicy ||
+        !portalAccessPolicies.includes(membershipAccessPolicy),
     )
   ) {
     throw new Error(
-      `${patientName}'s records loaded, but their account has an access policy other than the portal's "${accessPolicy.name}", which may let them read or change records the portal's policy keeps from them, so their sign-in was left as it is. Give their project membership only the portal's policy, as the README's "Patient access" section describes, then load again.`,
+      `${patientName}'s records loaded, but their account has an access policy other than the portal's "${accessPolicy.name}", "${familyAccessPolicy.name}" and "${limitedFamilyAccessPolicy.name}", which may let them read or change records the portal's policies keep from them, so their sign-in was left as it is. Give their project membership only the portal's policies, as the README's "Patient access" section describes, then load again.`,
     );
   }
 };
@@ -516,7 +594,7 @@ const createOrRestoreAccount = async (
     parameters.patient,
   );
   const membership = existingMembership ?? (await invitePatient(parameters));
-  assertMembershipHasOnlyPortalAccessPolicy(membership, parameters);
+  assertMembershipHasOnlyPortalAccessPolicies(membership, parameters);
   const signInMessages = await restoreSignIn({ ...parameters, membership });
   const { email, name } = parameters.examplePatient;
   const accountMessage = existingMembership
@@ -532,21 +610,22 @@ const loadExamplePatient = async (
   examplePatient: ExamplePatient,
   { medplumClient, report, settings }: LoadExampleDataParameters,
   portalProject: PortalProject,
-): Promise<WithId<ProjectMembership>> => {
+): Promise<PatientAccount> => {
   const response = await medplumClient.executeBatch(examplePatient.bundle);
   assertEveryEntrySucceeded(response);
   report(
     `Loaded ${response.entry?.length ?? 0} example resources for ${formatPatientName(examplePatient.name)} into project ${portalProject.project.name}.`,
   );
+  const patient = findPatient(response);
   const { membership, message } = await createOrRestoreAccount({
     ...portalProject,
     examplePatient,
     medplumClient,
-    patient: findPatient(response),
+    patient,
     settings,
   });
   report(message);
-  return membership;
+  return { membership, patient };
 };
 
 const namesDependent = (
@@ -562,8 +641,8 @@ const namesDependent = (
   );
 
 const grantDependent = async ({
-  accessPolicy,
   dependent,
+  familyAccessPolicy,
   medplumClient,
   membership,
 }: DependentGrantParameters): Promise<boolean> => {
@@ -572,16 +651,23 @@ const grantDependent = async ({
     membership.id,
   );
   const access = currentMembership.access ?? [];
-  if (access.some((entry) => namesDependent(entry, dependent))) {
+  const dependentEntries = access.filter((entry) =>
+    namesDependent(entry, dependent),
+  );
+  if (
+    dependentEntries.length === 1 &&
+    dependentEntries[0].policy.reference ===
+      getReferenceString(familyAccessPolicy)
+  ) {
     return false;
   }
   await medplumClient.updateResource(
     {
       ...currentMembership,
       access: [
-        ...access,
+        ...access.filter((entry) => !namesDependent(entry, dependent)),
         {
-          policy: createReference(accessPolicy),
+          policy: createReference(familyAccessPolicy),
           parameter: [
             {
               name: ACCESS_POLICY_PARAMETER.PATIENT,
@@ -600,9 +686,72 @@ const grantDependent = async ({
   return true;
 };
 
+const findEighteenthBirthday = (birthDate: string | undefined) =>
+  birthDate
+    ? Temporal.PlainDate.from(birthDate)
+        .add({ years: AGE_OF_MAJORITY_IN_YEARS })
+        .toString()
+    : undefined;
+
+const buildDependentApproval = ({
+  accountPatient,
+  day,
+  dependent,
+}: DependentApprovalParameters): Consent => ({
+  resourceType: RESOURCE_TYPE.CONSENT,
+  identifier: [
+    {
+      system: DEPENDENT_APPROVAL_IDENTIFIER_SYSTEM,
+      value: getReferenceString(dependent),
+    },
+  ],
+  status: CONSENT_STATUS.ACTIVE,
+  scope: { coding: [CONSENT_CODING.PRIVACY_CONSENT] },
+  category: [{ coding: [CONSENT_CODING.PATIENT_CONSENT] }],
+  patient: createReference(dependent),
+  dateTime: day.toString(),
+  sourceAttachment: { title: DEPENDENT_APPROVAL_BASIS },
+  policyRule: { coding: [CONSENT_CODING.OPT_IN] },
+  policy: [{ uri: FAMILY_ACCESS_POLICY.FULL }],
+  provision: {
+    period: {
+      start: day.toString(),
+      end: findEighteenthBirthday(dependent.birthDate),
+    },
+    actor: [
+      {
+        role: { coding: [FAMILY_ROLE.PARENT] },
+        reference: createReference(accountPatient),
+      },
+    ],
+  },
+});
+
+const recordDependentApproval = async (
+  parameters: DependentApprovalParameters,
+): Promise<void> => {
+  const searchRequest: SearchRequest<Consent> = {
+    resourceType: RESOURCE_TYPE.CONSENT,
+    filters: [
+      {
+        code: SEARCH_PARAMETER.IDENTIFIER,
+        operator: Operator.EQUALS,
+        value: formatSearchToken(
+          DEPENDENT_APPROVAL_IDENTIFIER_SYSTEM,
+          getReferenceString(parameters.dependent),
+        ),
+      },
+    ],
+  };
+  await parameters.medplumClient.upsertResource(
+    buildDependentApproval(parameters),
+    formatSearchQuery(searchRequest),
+  );
+};
+
 const loadExampleDependent = async (
   exampleDependent: ExampleDependent,
-  { medplumClient, report }: LoadExampleDataParameters,
+  { day, medplumClient, report }: LoadExampleDataParameters,
   account: DependentAccount,
 ): Promise<void> => {
   const response = await medplumClient.executeBatch(exampleDependent.bundle);
@@ -612,15 +761,25 @@ const loadExampleDependent = async (
   report(
     `Loaded ${response.entry?.length ?? 0} example resources for ${dependentName}, a dependent of ${accountName}.`,
   );
+  const dependent = findPatient(response);
   const wasGranted = await grantDependent({
     ...account,
-    dependent: findPatient(response),
+    dependent,
     medplumClient,
   });
   report(
     wasGranted
-      ? `Gave ${accountName}'s account access to ${dependentName}'s record.`
-      : `${accountName}'s account already has access to ${dependentName}'s record.`,
+      ? `Gave ${accountName}'s account family access to ${dependentName}'s record.`
+      : `${accountName}'s account already has family access to ${dependentName}'s record.`,
+  );
+  await recordDependentApproval({
+    accountPatient: account.patient,
+    day,
+    dependent,
+    medplumClient,
+  });
+  report(
+    `Recorded the clinic's approval of ${accountName}'s access to ${dependentName}'s record, as a parent of a minor.`,
   );
 };
 
@@ -637,7 +796,7 @@ const loadExamplePatientOrStop = async (
   examplePatient: ExamplePatient,
   parameters: LoadExampleDataParameters,
   portalProject: PortalProject,
-): Promise<WithId<ProjectMembership>> => {
+): Promise<PatientAccount> => {
   try {
     return await loadExamplePatient(examplePatient, parameters, portalProject);
   } catch (error) {
@@ -676,22 +835,23 @@ export const loadExampleData = async (
     medplumClient,
     settings.portalProjectIdentifier,
   );
-  const accessPolicy = await findPortalAccessPolicy(medplumClient, project);
+  const accessPolicies = await findPortalAccessPolicies(medplumClient, project);
   // A failure must stop the load before the next patient is written, and each patient's report lines must stay together.
   for (const examplePatient of examplePatients) {
-    const membership = await loadExamplePatientOrStop(
+    const { membership, patient } = await loadExamplePatientOrStop(
       examplePatient,
       parameters,
-      { accessPolicy, project },
+      { ...accessPolicies, project },
     );
     const ownDependents = exampleDependents.filter(
       ({ accountPatient }) => accountPatient === examplePatient,
     );
     for (const exampleDependent of ownDependents) {
       await loadExampleDependentOrStop(exampleDependent, parameters, {
-        accessPolicy,
+        familyAccessPolicy: accessPolicies.familyAccessPolicy,
         membership,
         name: examplePatient.name,
+        patient,
       });
     }
   }

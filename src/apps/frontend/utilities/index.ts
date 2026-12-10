@@ -1,8 +1,15 @@
 import { nameAccountOwner } from "./account-owner";
+import { formatCalendarDate, hasEnded } from "./calendar-date";
 import { describeActiveCarePlans, summarizeCarePlan } from "./care-plan-text";
 import { findContainedResource } from "./contained-resource";
 import { describeCount } from "./count-text";
 import { joinDetails, omitRepeatedDetail } from "./detail-line";
+import {
+  describeAccess,
+  findAccessConsent,
+  isActiveApproval,
+  isReferenceToPatient,
+} from "./family-care-access";
 import {
   describeTiming,
   formatPeriodOnPatientCalendar,
@@ -33,19 +40,25 @@ export {
   buildHealthRecordsTabPath,
   buildHealthRecordsTabSearch,
   chooseNameInUse,
+  describeAccess,
   describeActiveCarePlans,
   describeCount,
   describeTiming,
   fillUnitFromCode,
+  findAccessConsent,
   findContainedResource,
+  formatCalendarDate,
   formatMeasurementValue,
   formatNameInUse,
   formatPeriodOnPatientCalendar,
   formatQuantityWithUnit,
   formatRecordDate,
   formatRecordDateTime,
+  hasEnded,
   humanizeCode,
+  isActiveApproval,
   isFormerName,
+  isReferenceToPatient,
   isSameRecordFilter,
   isTimeUnit,
   joinDetails,

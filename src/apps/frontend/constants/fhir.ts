@@ -9,6 +9,11 @@ import type {
   CarePlan,
   CarePlanActivityDetail,
   CareTeam,
+  CodeableConcept,
+  Coding,
+  Consent,
+  ConsentPolicy,
+  ConsentProvision,
   ContactPoint,
   DiagnosticReport,
   ElementDefinitionType,
@@ -37,7 +42,9 @@ export const RESOURCE_TYPE = {
   CARE_PLAN: "CarePlan",
   CARE_TEAM: "CareTeam",
   CONDITION: "Condition",
+  CONSENT: "Consent",
   DIAGNOSTIC_REPORT: "DiagnosticReport",
+  DOCUMENT_REFERENCE: "DocumentReference",
   GOAL: "Goal",
   IMMUNIZATION: "Immunization",
   LIST: "List",
@@ -123,6 +130,20 @@ export const CARE_TEAM_STATUS = {
   PROPOSED: "proposed",
   SUSPENDED: "suspended",
 } as const satisfies Record<string, CareTeam["status"]>;
+
+export const CONSENT_STATUS = {
+  ACTIVE: "active",
+  DRAFT: "draft",
+  ENTERED_IN_ERROR: "entered-in-error",
+  INACTIVE: "inactive",
+  PROPOSED: "proposed",
+  REJECTED: "rejected",
+} as const satisfies Record<string, Consent["status"]>;
+
+export const CONSENT_PROVISION_TYPE = {
+  DENY: "deny",
+  PERMIT: "permit",
+} as const satisfies Record<string, ConsentProvision["type"]>;
 
 export const DIAGNOSTIC_REPORT_STATUS = {
   AMENDED: "amended",
@@ -253,6 +274,7 @@ export const SERVICE_REQUEST_STATUS = {
 } as const satisfies Record<string, ServiceRequest["status"]>;
 
 export const CODE_SYSTEM = {
+  ACT_CODE: "http://terminology.hl7.org/CodeSystem/v3-ActCode",
   ACT_REASON: "http://terminology.hl7.org/CodeSystem/v3-ActReason",
   ALLERGY_INTOLERANCE_CLINICAL:
     "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
@@ -262,6 +284,8 @@ export const CODE_SYSTEM = {
     "http://terminology.hl7.org/CodeSystem/condition-clinical",
   CONDITION_VERIFICATION:
     "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+  CONFIDENTIALITY: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+  CONSENT_SCOPE: "http://terminology.hl7.org/CodeSystem/consentscope",
   DIAGNOSTIC_SERVICE_SECTION: "http://terminology.hl7.org/CodeSystem/v2-0074",
   GOAL_ACHIEVEMENT: "http://terminology.hl7.org/CodeSystem/goal-achievement",
   IMMUNIZATION_SUBPOTENT_REASON:
@@ -273,11 +297,61 @@ export const CODE_SYSTEM = {
     "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
   OBSERVATION_INTERPRETATION_VERSION_TWO:
     "http://terminology.hl7.org/CodeSystem/v2-0078",
+  ROLE_CODE: "http://terminology.hl7.org/CodeSystem/v3-RoleCode",
   SNOMED_CLINICAL_TERMS: "http://snomed.info/sct",
   TIMING_ABBREVIATION:
     "http://terminology.hl7.org/CodeSystem/v3-GTSAbbreviation",
   UNIFIED_CODE_FOR_UNITS_OF_MEASURE: "http://unitsofmeasure.org",
 } as const;
+
+export const CONSENT_CODING = {
+  OPT_IN: { system: CODE_SYSTEM.ACT_CODE, code: "OPTIN", display: "opt-in" },
+  PATIENT_CONSENT: {
+    system: CODE_SYSTEM.LOINC,
+    code: "59284-0",
+    display: "Patient Consent",
+  },
+  PRIVACY_CONSENT: {
+    system: CODE_SYSTEM.CONSENT_SCOPE,
+    code: "patient-privacy",
+    display: "Privacy Consent",
+  },
+} as const satisfies Record<string, Coding>;
+
+export const FAMILY_ROLE = {
+  CHILD: { system: CODE_SYSTEM.ROLE_CODE, code: "CHILD", display: "child" },
+  PARENT: { system: CODE_SYSTEM.ROLE_CODE, code: "PRN", display: "parent" },
+  SIGNIFICANT_OTHER: {
+    system: CODE_SYSTEM.ROLE_CODE,
+    code: "SIGOTHR",
+    display: "significant other",
+  },
+} as const satisfies Record<string, Coding>;
+
+export const ANOTHER_ADULT_ROLE = {
+  text: "Another adult",
+} as const satisfies CodeableConcept;
+
+export const CONFIDENTIALITY = {
+  RESTRICTED: {
+    system: CODE_SYSTEM.CONFIDENTIALITY,
+    code: "R",
+    display: "restricted",
+  },
+  VERY_RESTRICTED: {
+    system: CODE_SYSTEM.CONFIDENTIALITY,
+    code: "V",
+    display: "very restricted",
+  },
+} as const satisfies Record<string, Coding>;
+
+const PORTAL_ACCESS_POLICY_BASE =
+  "https://github.com/jalantechnologies/medplum-patient-portal/blob/main/data/core";
+
+export const FAMILY_ACCESS_POLICY = {
+  FULL: `${PORTAL_ACCESS_POLICY_BASE}/family-access-policy.json`,
+  LIMITED: `${PORTAL_ACCESS_POLICY_BASE}/limited-family-access-policy.json`,
+} as const satisfies Record<string, NonNullable<ConsentPolicy["uri"]>>;
 
 export const CODE_SYSTEM_CONCEPT_PROPERTY = {
   NOT_SELECTABLE: "notSelectable",
@@ -414,8 +488,11 @@ export const DIAGNOSTIC_REPORT_NOTE_CATEGORY = {
 
 const SEARCH_TOKEN_SEPARATOR = "|";
 
+export const formatSearchToken = (system: string, code: string): string =>
+  `${system}${SEARCH_TOKEN_SEPARATOR}${code}`;
+
 const formatSearchTokens = (system: string, codes: string[]): string[] =>
-  codes.map((code) => `${system}${SEARCH_TOKEN_SEPARATOR}${code}`);
+  codes.map((code) => formatSearchToken(system, code));
 
 export const DIAGNOSTIC_REPORT_CATEGORY = {
   IMAGING: [
@@ -486,6 +563,7 @@ export const HUMAN_NAME_USE = {
 } as const satisfies Record<string, HumanName["use"]>;
 
 export const SEARCH_PARAMETER = {
+  ACTOR: "actor",
   AUTHORED: "authored",
   AUTHORED_ON: "authoredon",
   CATEGORY: "category",
@@ -506,6 +584,7 @@ export const SEARCH_PARAMETER = {
   PROFILE: "profile",
   PROJECT: "project",
   RECORDED_DATE: "recorded-date",
+  SCOPE: "scope",
   SOURCE: "_source",
   START_DATE: "start-date",
   STATUS: "status",
